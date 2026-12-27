@@ -1,0 +1,13 @@
+{
+  "name": "alwaysprotected",
+  "version": "0.1.0",
+  "description": "Surveillance d'infrastructure légère, avec résumé quotidien et réparations proposées par une IA",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning --max-old-space-size=96 --max-semi-space-size=1 src/main.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  },
+  "dependencies": { "qrcode-generator": "^2.0.4" }
+}
