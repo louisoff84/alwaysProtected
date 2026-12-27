@@ -68,7 +68,7 @@ jobs:
           curl -fsS http://127.0.0.1:8420/healthz
           run bash alwaysprotected/deploy/install-server.sh
           curl -fsS http://127.0.0.1:8420/healthz
-          run alwaysprotected-reset-password
+          run /usr/local/bin/alwaysprotected-reset-password
           curl -fsS http://127.0.0.1:8420/api/session | grep '"setup":true'
           systemctl show alwaysprotected -p MemoryCurrent -p User -p NRestarts
 

@@ -56,7 +56,7 @@ Ouvrez l'adresse du tunnel, saisissez le code de démarrage et choisissez un mot
 Mot de passe oublié :
 
 ```bash
-sudo alwaysprotected-reset-password
+sudo /usr/local/bin/alwaysprotected-reset-password
 ```
 
 Un nouveau code de démarrage s'affiche. La configuration est conservée.
