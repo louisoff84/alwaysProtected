@@ -87,7 +87,8 @@ class AppTest {
 
     @Test fun notificationsSansDoublon() {
         val context: Context = ApplicationProvider.getApplicationContext<Application>()
-        val store = Store(context).apply { save(url, "jeton", 7) }
+        val store = Store(context)
+        store.save(url, "jeton", 7)
         events = """{"events":[{"id":8,"kind":"proposal","severity":"warning","title":"À approuver","body":"x"},{"id":9,"kind":"summary","severity":"info","title":"Tout va bien","body":"y"}],"last_event_id":9}"""
         Events.fetch(context, 0)
         val shown = shadowOf(context.getSystemService(NotificationManager::class.java))
