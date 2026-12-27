@@ -154,8 +154,29 @@ function edit(kind, item, settings) {
   }));
 }
 
+/** Ajout d'un Proxmox avec le mot de passe root, utilisé une seule fois. */
+function connectProxmox(settings) {
+  const connect = async (v) => {
+    const r = await api('POST', '/api/proxmox/connect', v);
+    d.close();
+    if (!r.confirm) return show();
+    const error = h('p', { class: 'error', role: 'alert' });
+    const ok = h('button', { class: 'main', onclick: async () => {
+      ok.disabled = true;
+      try { await api('POST', '/api/proxmox/connect', { ...v, fingerprint: r.confirm }); c.close(); await show(); } catch (e) { error.textContent = e.message; ok.disabled = false; }
+    } }, "C'est bien mon Proxmox");
+    const c = dialog('Vérifier le certificat', h('p', {}, "Ce Proxmox utilise un certificat auto-signé, ce qui est habituel. Le mot de passe n'a pas encore été envoyé. Son empreinte est :"), h('code', {}, r.confirm),
+      h('p', { class: 'soft' }, 'Pour la comparer, dans Proxmox : votre nœud, Système, Certificats, pveproxy-ssl.pem ou pve-ssl.pem.'), error, ok);
+  };
+  const d = dialog('Ajouter : Proxmox', form([['name', 'Nom', { required: true, placeholder: 'pve' }], ['url', 'Adresse', { required: true, placeholder: '192.168.1.10', hint: 'port 8006 par défaut' }],
+    ['username', 'Utilisateur', { value: 'root', required: true }], ['password', 'Mot de passe root', { type: 'password', required: true, autocomplete: 'off', hint: 'utilisé une seule fois pour créer un accès limité, jamais enregistré' }],
+    ['otp', 'Code à deux facteurs', { autocomplete: 'off', inputmode: 'numeric', hint: 'seulement si ce compte en utilise un' }],
+    ['allow_start', "Autoriser le démarrage d'une VM arrêtée, après votre approbation", { type: 'checkbox', value: true }]], 'Connecter', connect),
+    h('p', {}, h('button', { type: 'button', onclick: () => { d.close(); edit('proxmox', null, settings); } }, "J'ai déjà un jeton API")));
+}
+
 function section(kind, title, items, settings, describe) {
-  return [h('div', { class: 'row' }, h('h2', { class: 'grow' }, title), h('button', { onclick: () => edit(kind, null, settings) }, 'Ajouter')), !items.length && h('p', { class: 'soft' }, 'Aucun élément.'),
+  return [h('div', { class: 'row' }, h('h2', { class: 'grow' }, title), h('button', { onclick: () => (kind === 'proxmox' ? connectProxmox(settings) : edit(kind, null, settings)) }, 'Ajouter')), !items.length && h('p', { class: 'soft' }, 'Aucun élément.'),
     items.map((x) => h('div', { class: 'card row' }, h('div', { class: 'grow' }, h('h3', {}, x.name), h('span', { class: 'soft' }, describe(x))),
       kind === 'hosts' && h('button', { onclick: async () => { if (confirm(`Créer un nouveau jeton pour ${x.name} ? L'ancien cessera de fonctionner.`)) showToken((await api('POST', `/api/hosts/${x.id}/token`, {})).token, settings.public_url); } }, "Réinstaller l'agent"),
       h('button', { onclick: () => edit(kind, x, settings) }, 'Modifier'), h('button', { class: 'danger', onclick: () => remove(kind, x) }, 'Supprimer')))];

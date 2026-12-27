@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import https from 'node:https';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Db } from '../src/db.mjs';
 import { Ai } from '../src/ai.mjs';
 import { Monitor } from '../src/monitor.mjs';
@@ -169,4 +174,53 @@ test('machine muette', async (t) => {
   assert.equal(db.openAlerts().length, 0);
   monitor.offline(Date.now() + 200_000);
   assert.match(db.openAlerts()[0].title, /vps ne répond plus/);
+});
+
+test('Proxmox : le mot de passe root crée un accès limité puis est oublié', async (t) => {
+  const { call, cookie, db, device } = await ready(t);
+  const dir = mkdtempSync(join(tmpdir(), 'ap-')), PASSWORD = ' mot de passe & root=1 ', log = [], users = [];
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '30', '-subj', '/CN=pve', '-keyout', join(dir, 'k'), '-out', join(dir, 'c')], { stdio: 'ignore' });
+  let tfa = false;
+  const pve = https.createServer({ key: readFileSync(join(dir, 'k')), cert: readFileSync(join(dir, 'c')) }, async (q, r) => {
+    let b = '';
+    for await (const c of q) b += c;
+    const f = Object.fromEntries(new URLSearchParams(b)), path = decodeURIComponent(q.url.replace('/api2/json', ''));
+    log.push([q.method, path, f]);
+    const send = (data, code = 200) => { r.statusCode = code; r.end(JSON.stringify({ data })); };
+    if (path === '/access/ticket') {
+      if (f['tfa-challenge']) return f.password === 'totp:123456' ? send({ ticket: 'PVE:ok', CSRFPreventionToken: 'csrf' }) : send(null, 401);
+      if (f.username !== 'root@pam' || f.password !== PASSWORD) return send(null, 401);
+      return tfa ? send({ ticket: 'PVE:!tfa!x', NeedTFA: 1 }) : send({ ticket: 'PVE:ok', CSRFPreventionToken: 'csrf' });
+    }
+    if (q.headers.cookie !== 'PVEAuthCookie=PVE%3Aok' || (q.method !== 'GET' && q.headers.csrfpreventiontoken !== 'csrf')) return send(null, 401);
+    if (q.method === 'POST' && path === '/access/users') users.push(f);
+    if (path.includes('/token/')) return send({ value: 'secret-du-jeton' });
+    send(q.method === 'GET' ? (path === '/access/users' ? users : []) : null);
+  });
+  const url = (await listen(pve)).replace('http:', 'https:');
+  t.after(() => { pve.closeAllConnections(); pve.close(); });
+  const connect = (data, who = { cookie }) => call('POST', '/api/proxmox/connect', { ...who, data: { name: 'pve', url, password: PASSWORD, allow_start: true, ...data } });
+
+  assert.equal((await connect({}, { token: device })).code, 401);
+  assert.equal((await connect({ url: url.replace('https', 'http') })).code, 400);
+  const { confirm } = (await connect({})).doc;
+  assert.match(confirm, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+  assert.match((await connect({ fingerprint: '00'.repeat(32) })).doc.error, /empreinte/);
+  assert.equal(log.length, 0, 'rien ne part avant confirmation du certificat');
+  assert.match((await connect({ fingerprint: confirm, password: 'faux' })).doc.error, /refusé/);
+
+  log.length = 0;
+  assert.equal((await connect({ fingerprint: confirm })).code, 200);
+  assert.deepEqual(log.filter(([m]) => m !== 'GET').slice(1).map(([m, p]) => `${m} ${p.replace(/ap-\w+/, 'ap')}`),
+    ['POST /access/users', 'PUT /access/acl', 'POST /access/roles', 'PUT /access/acl', 'POST /access/users/alwaysprotected@pve/token/ap']);
+  const saved = db.proxmox()[0];
+  assert.match(saved.token_id, /^alwaysprotected@pve!ap-/);
+  assert.deepEqual([saved.secret, saved.fingerprint], ['secret-du-jeton', confirm]);
+  for (const table of ['settings', 'proxmox', 'events']) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${table}`)).includes('mot de passe & root'));
+
+  tfa = true;
+  log.length = 0;
+  assert.match((await connect({ name: 'b', fingerprint: confirm })).doc.error, /double authentification/);
+  assert.equal((await connect({ name: 'b', fingerprint: confirm, otp: '123 456', allow_start: false })).code, 200);
+  assert.ok(!log.some(([, , f]) => f.privs), 'lecture seule sans autorisation de démarrage');
 });

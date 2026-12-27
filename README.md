@@ -63,14 +63,9 @@ Un nouveau code de démarrage s'affiche. La configuration est conservée.
 
 ### Proxmox
 
-```bash
-pveum user add monitoring@pve
-pveum acl modify / --users monitoring@pve --roles PVEAuditor
-pveum user token add monitoring@pve alwaysprotected --privsep 0
-openssl x509 -in /etc/pve/local/pve-ssl.pem -noout -fingerprint -sha256
-```
+Dans **Configuration**, « Ajouter » demande l'adresse et le mot de passe root de Proxmox. Le mot de passe sert une seule fois et n'est jamais enregistré : le serveur crée sur Proxmox l'utilisateur `alwaysprotected@pve`, en lecture seule (`PVEAuditor`), avec un jeton API. Si vous l'autorisez, il ajoute le droit `VM.PowerMgmt`. Ce droit permet de démarrer une VM, mais Proxmox ne le sépare pas de celui de l'arrêter ; alwaysProtected n'utilise que le démarrage.
 
-Pour autoriser aussi le démarrage d'une VM arrêtée, ajoutez à ce compte un rôle qui contient `VM.PowerMgmt`.
+Le serveur doit pouvoir joindre Proxmox sur le port 8006. Pour couper l'accès, supprimez cet utilisateur dans Proxmox : *Datacenter › Permissions › Users*.
 
 ## 4. Installer l'application Android
 

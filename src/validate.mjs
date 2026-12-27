@@ -40,6 +40,21 @@ export const proxmox = (b, old) => {
   return p;
 };
 
+export const proxmoxLogin = (b) => {
+  let url = text(b.url, 'Adresse', 1000);
+  if (!url.includes('://')) url = `https://${url}`;
+  const u = new URL(webUrl(url, 'Adresse'));
+  if (u.protocol !== 'https:') fail('Adresse : https:// requis pour envoyer le mot de passe');
+  if (!/:\d+$/.test(url.split('/')[2])) u.port = '8006';
+  // Le mot de passe est pris tel quel, espaces compris.
+  if (typeof b.password !== 'string' || !b.password || b.password.length > 500) fail('Mot de passe : requis');
+  const v = { name: name(b.name), url: u.origin, username: text(b.username || 'root', 'Utilisateur', 100), password: b.password, otp: text(b.otp ?? '', 'Code à deux facteurs', 20).replace(/\s/g, ''),
+    allow_start: b.allow_start === true, fingerprint: text(b.fingerprint ?? '', 'Empreinte') };
+  if (!v.username.includes('@')) v.username += '@pam';
+  if (v.fingerprint && !/^[0-9a-f]{64}$/i.test(v.fingerprint.replaceAll(':', ''))) fail('Empreinte : SHA-256 attendu');
+  return v;
+};
+
 export const settings = (b, old) => {
   const t = b.thresholds ?? {}, percent = (k, l) => int(t[k], l, 1, 100);
   const s = {

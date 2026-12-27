@@ -2,6 +2,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import { randomBytes } from 'node:crypto';
 import tls from 'node:tls';
 
 const UA = 'alwaysProtected';
@@ -82,9 +83,12 @@ export async function domainExpiry(hostname, base = 'https://rdap.org/domain/') 
 const normal = (fp) => fp.replaceAll(':', '').toLowerCase();
 
 /** Appel à l'API Proxmox. L'empreinte est vérifiée avant l'envoi du jeton. */
-export async function proxmoxCall(p, method, path, signal = AbortSignal.timeout(15_000)) {
+export async function proxmoxCall(p, method, path, { form, auth } = {}) {
+  const signal = AbortSignal.timeout(15_000);
+  const body = form && new URLSearchParams(form).toString();
   const url = new URL(p.url.replace(/\/+$/, '') + '/api2/json' + path);
-  const headers = { host: url.host, authorization: `PVEAPIToken=${p.token_id}=${p.secret}`, 'user-agent': UA };
+  const headers = { host: url.host, 'user-agent': UA, ...(auth ?? { authorization: `PVEAPIToken=${p.token_id}=${p.secret}` }),
+    ...(body !== undefined && { 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(body) }) };
   let socket;
   if (url.protocol === 'https:') {
     const host = url.hostname.replace(/[[\]]/g, '');
@@ -112,13 +116,59 @@ export async function proxmoxCall(p, method, path, signal = AbortSignal.timeout(
       res.on('error', reject);
       res.on('end', () => {
         socket?.destroy();
-        if (res.statusCode !== 200) return reject(new Error(`API Proxmox : code ${res.statusCode} ${res.statusMessage}`));
+        if (res.statusCode !== 200) return reject(Object.assign(new Error(`API Proxmox : code ${res.statusCode} ${res.statusMessage}`), { status: res.statusCode }));
         try { resolve(JSON.parse(Buffer.concat(chunks)).data); } catch { reject(new Error('réponse Proxmox illisible')); }
       });
     });
     req.on('error', (e) => { socket?.destroy(); reject(e); });
-    req.end();
+    req.end(body);
   });
+}
+
+/** Certificat présenté par Proxmox, lu avant d'envoyer quoi que ce soit. */
+function certificate(url) {
+  const u = new URL(url), host = u.hostname.replace(/[[\]]/g, '');
+  return new Promise((resolve, reject) => {
+    const s = tls.connect({ host, port: u.port || 443, servername: net.isIP(host) ? '' : host, rejectUnauthorized: false, timeout: 10_000 }, () => {
+      resolve({ trusted: s.authorized, fingerprint: s.getPeerCertificate().fingerprint256 });
+      s.destroy();
+    });
+    s.on('timeout', () => s.destroy(new Error('Proxmox ne répond pas')));
+    s.on('error', (e) => reject(new Error(NET_ERRORS[e.code] ?? e.message)));
+  });
+}
+
+const PVE_USER = 'alwaysprotected@pve', PVE_ROLE = 'AlwaysProtectedPower';
+
+/**
+ * Crée sur Proxmox un compte limité et son jeton, à l'aide du mot de passe administrateur.
+ * Le mot de passe n'est ni enregistré ni renvoyé. Renvoie { confirm } si le certificat doit d'abord être approuvé.
+ */
+export async function proxmoxConnect({ url, username, password, otp, allow_start, fingerprint }) {
+  const cert = await certificate(url);
+  if (!cert.trusted && !fingerprint) return { confirm: cert.fingerprint };
+  const p = { url, fingerprint: cert.trusted ? '' : fingerprint };
+  const login = async (form) => {
+    try { return await proxmoxCall(p, 'POST', '/access/ticket', { auth: {}, form: { username, ...form } }); } catch (e) {
+      throw e.status === 401 ? new Error(form['tfa-challenge'] ? 'Code à deux facteurs refusé par Proxmox.' : 'Identifiant ou mot de passe refusé par Proxmox.') : e;
+    }
+  };
+  let t = await login({ password });
+  if (t.NeedTFA || t.ticket?.startsWith('PVE:!tfa!')) {
+    if (!otp) throw new Error('Ce compte utilise la double authentification : saisissez aussi le code à 6 chiffres.');
+    t = await login({ password: `totp:${otp}`, 'tfa-challenge': t.ticket });
+  }
+  const auth = { cookie: `PVEAuthCookie=${encodeURIComponent(t.ticket)}`, csrfpreventiontoken: t.CSRFPreventionToken };
+  const call = (method, path, form) => proxmoxCall(p, method, path, { auth, form });
+
+  if (!(await call('GET', '/access/users')).some((u) => u.userid === PVE_USER)) await call('POST', '/access/users', { userid: PVE_USER, comment: 'Surveillance alwaysProtected' });
+  await call('PUT', '/access/acl', { path: '/', users: PVE_USER, roles: 'PVEAuditor' });
+  const hasRole = (await call('GET', '/access/roles')).some((r) => r.roleid === PVE_ROLE);
+  if (allow_start && !hasRole) await call('POST', '/access/roles', { roleid: PVE_ROLE, privs: 'VM.PowerMgmt' });
+  if (allow_start || hasRole) await call('PUT', '/access/acl', { path: '/', users: PVE_USER, roles: PVE_ROLE, ...(!allow_start && { delete: 1 }) });
+  const name = `ap-${randomBytes(4).toString('hex')}`; // un nom neuf permet d'ajouter à nouveau le même Proxmox
+  const token = await call('POST', `/access/users/${encodeURIComponent(PVE_USER)}/token/${name}`, { privsep: 0, comment: 'alwaysProtected' });
+  return { token_id: `${PVE_USER}!${name}`, secret: token.value, fingerprint: p.fingerprint };
 }
 
 export async function checkProxmox(p) {

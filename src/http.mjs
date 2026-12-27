@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import qrcode from 'qrcode-generator';
 import { checkPassword, cleanCode, hash, hashPassword, Limiter, newCode, newToken, same } from './auth.mjs';
+import { proxmoxConnect } from './probes.mjs';
 import * as valid from './validate.mjs';
 
 const ROOT = new URL('..', import.meta.url);
@@ -177,6 +178,16 @@ export function createApp({ db, monitor, ai }) {
   };
   crud('sites', valid.site);
   crud('proxmox', valid.proxmox);
+  // Le mot de passe administrateur sert une fois, à créer un accès limité. Il n'est jamais enregistré.
+  on('session', 'POST', '/api/proxmox/connect', async ({ data }) => {
+    const v = valid.proxmoxLogin(data);
+    if (db.get('SELECT 1 FROM proxmox WHERE name=?', v.name)) throw new HttpError(409, 'Ce nom est déjà utilisé.');
+    let r;
+    try { r = await proxmoxConnect(v); } catch (e) { throw new HttpError(502, e.message); }
+    if (r.confirm) return r;
+    unique(() => db.run('INSERT INTO proxmox(name,url,token_id,secret,fingerprint,must_run) VALUES(?,?,?,?,?,?)', v.name, v.url, r.token_id, r.secret, r.fingerprint, '[]'));
+    return { ok: true };
+  });
   for (const [table, kind] of [['hosts', 'host'], ['sites', 'site'], ['proxmox', 'proxmox']]) {
     on('session', 'DELETE', `/api/${table}/:id`, ({ id }) => { const r = found(db.run(`DELETE FROM ${table} WHERE id=?`, id)); db.forget(`${kind}/${id}`, Date.now()); return r; });
   }
