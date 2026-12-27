@@ -12,6 +12,8 @@ install -d -m 755 "$dest"
 # Raspberry Pi OS fournit souvent un Node.js trop ancien : on installe la version officielle à part, sans toucher au système.
 node_ok() { "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=13)?0:1)' 2>/dev/null; }
 node="$(command -v node || true)"
+# Un Node.js installé dans un dossier personnel (nvm) serait invisible pour le service.
+case "$(readlink -f "${node:-/}")" in /root/*|/home/*) node="" ;; esac
 if [ -z "$node" ] || ! node_ok "$node"; then node="$dest/node/bin/node"; fi
 if ! node_ok "$node"; then
   # Un système 32 bits peut tourner sur un noyau 64 bits : on se fie au système, pas au noyau.
@@ -77,5 +79,10 @@ systemctl enable --quiet alwaysprotected
 systemctl restart alwaysprotected
 sleep 3
 systemctl is-active --quiet alwaysprotected || { journalctl -u alwaysprotected -n 20 --no-pager; exit 1; }
-echo "Serveur démarré : http://$(hostname -I | awk '{print $1}'):8420"
+if grep -qs '^HOST=127' /etc/alwaysprotected.env; then
+  echo "Serveur démarré, accessible par l'adresse de votre tunnel."
+else
+  echo "Serveur démarré : http://$(hostname -I 2>/dev/null | awk '{print $1}'):8420"
+  echo "Sur une VM exposée à Internet, bloquez le port 8420 et passez par un tunnel : cette adresse n'est pas chiffrée."
+fi
 journalctl -u alwaysprotected -n 20 --no-pager -o cat | grep 'Code de démarrage' | tail -1 || true

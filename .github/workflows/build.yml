@@ -31,7 +31,7 @@ jobs:
       - run: npm ci --omit=dev
       - run: npm test
       - name: Vérifier les scripts d'installation
-        run: shellcheck agent/install.sh deploy/install-server.sh
+        run: shellcheck install.sh agent/install.sh deploy/install-server.sh
       # Aucun module natif : la même archive convient au Raspberry Pi et aux PC.
       - name: Préparer l'archive
         if: matrix.node == 22
@@ -45,6 +45,32 @@ jobs:
           name: serveur
           path: dist/alwaysprotected-serveur.tar.gz
           if-no-files-found: error
+
+  installation:
+    name: Installation réelle (${{ matrix.os }})
+    needs: serveur
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: serveur
+      - name: Installer, mettre à jour, réinitialiser le mot de passe
+        run: |
+          tar xzf alwaysprotected-serveur.tar.gz
+          # Sans /usr/local/bin, le Node.js du runner est caché : le script doit installer le sien.
+          run() { sudo env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@"; }
+          run bash alwaysprotected/deploy/install-server.sh
+          curl -fsS http://127.0.0.1:8420/healthz
+          run bash alwaysprotected/deploy/install-server.sh
+          curl -fsS http://127.0.0.1:8420/healthz
+          run alwaysprotected-reset-password
+          curl -fsS http://127.0.0.1:8420/api/session | grep '"setup":true'
+          systemctl show alwaysprotected -p MemoryCurrent -p User -p NRestarts
 
   android:
     name: Application Android
@@ -89,7 +115,7 @@ jobs:
   publication:
     name: Publier la version
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [serveur, android]
+    needs: [serveur, installation, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,4 +129,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum ./* > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --prerelease
+
+  # La version ne devient « latest » que si la commande d'installation fonctionne vraiment.
+  verification:
+    name: Commande d'installation (${{ matrix.os }})
+    needs: publication
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: Installer depuis la publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/install.sh?ref=$GITHUB_REF_NAME" \
+            | sudo env PATH=/usr/sbin:/usr/bin:/sbin:/bin GITHUB_TOKEN="$GH_TOKEN" VERSION="$GITHUB_REF_NAME" bash
+          curl -fsS http://127.0.0.1:8420/healthz
+
+  officielle:
+    name: Rendre la version officielle
+    needs: verification
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest

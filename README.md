@@ -15,32 +15,31 @@ Surveillance légère de serveurs Linux, conteneurs Docker, Proxmox et sites web
                                           └──► OpenRouter
 ```
 
-## 1. Installer le serveur sur le Raspberry Pi
+## 1. Installer le serveur en une commande
 
-Modèle requis : Raspberry Pi 2 (v1.2), 3, 4, 5 ou Zero 2, de préférence sous Raspberry Pi OS 64 bits. Les Pi 1 et Zero d'origine ne sont pas pris en charge par Node.js 22.
+Fonctionne sur un Raspberry Pi (2 v1.2, 3, 4, 5, Zero 2) et sur une VM ou un VPS x64 ou ARM64, avec un Linux à systemd. Testé automatiquement sur des VM Ubuntu 24.04 x64 et ARM64. Les Pi 1 et Zero d'origine ne sont pas pris en charge par Node.js 22.
 
-Téléchargez `alwaysprotected-serveur.tar.gz` depuis la page Releases (ou l'onglet Actions), puis :
+Le dépôt est privé : créez d'abord un jeton sur github.com/settings/personal-access-tokens, limité à ce dépôt, avec le seul droit **Contents : Read-only**. Puis, en remplaçant `JETON` :
 
 ```bash
-tar xzf alwaysprotected-serveur.tar.gz
-cd alwaysprotected
-sudo bash deploy/install-server.sh
+T=JETON; curl -fsSL -H "Authorization: Bearer $T" -H "Accept: application/vnd.github.raw" https://api.github.com/repos/louisoff84/alwaysProtected/contents/install.sh | sudo GITHUB_TOKEN="$T" bash
 ```
 
-Le script installe Node.js 22 à part si besoin, crée le service `alwaysprotected` et affiche un **code de démarrage**. Relancez-le avec une nouvelle archive pour mettre à jour. Les données restent dans `/var/lib/alwaysprotected`.
+Si le dépôt devient public, aucun jeton n'est nécessaire :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/louisoff84/alwaysProtected/HEAD/install.sh | sudo bash
+```
+
+Le script vérifie l'archive, installe Node.js 22 à part si besoin, crée le service `alwaysprotected` et affiche un **code de démarrage**. **Relancez la même commande pour mettre à jour.** Les données restent dans `/var/lib/alwaysprotected`.
 
 ## 2. Créer le tunnel Cloudflare
 
-Il faut un nom de domaine géré par Cloudflare.
+Il faut un nom de domaine géré par Cloudflare. Sur une VM exposée à Internet, faites-le dès l'installation : sans tunnel, le port 8420 est ouvert et non chiffré.
 
-1. Dans le tableau de bord Cloudflare Zero Trust, créez un tunnel de type *Cloudflared* et lancez sur le Raspberry Pi la commande d'installation affichée.
+1. Dans le tableau de bord Cloudflare Zero Trust, créez un tunnel de type *Cloudflared* et copiez son jeton (la longue suite de caractères de la commande affichée).
 2. Ajoutez une adresse publique, par exemple `monitoring.votredomaine.fr`, vers le service `http://localhost:8420`.
-3. Fermez ensuite l'accès direct au port depuis le réseau local :
-
-```bash
-echo HOST=127.0.0.1 | sudo tee /etc/alwaysprotected.env
-sudo systemctl restart alwaysprotected
-```
+3. Relancez la commande d'installation en remplaçant le `bash` final par `bash -s -- --tunnel JETON_CLOUDFLARE`. Elle installe cloudflared et réserve le port 8420 à la machine elle-même.
 
 Ne placez pas Cloudflare Access devant cette adresse : il bloquerait l'application et les agents.
 
