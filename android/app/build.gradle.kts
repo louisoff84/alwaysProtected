@@ -38,6 +38,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     lint { abortOnError = true; warningsAsErrors = false }
 }
 
@@ -48,4 +49,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.work:work-runtime:2.12.0")
+
+    testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.work:work-testing:2.12.0")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

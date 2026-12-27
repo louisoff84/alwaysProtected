@@ -78,8 +78,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          ./gradlew --no-daemon lintRelease assembleRelease
-          mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/alwaysprotected.apk"
+          ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/alwaysprotected.apk"
       - uses: actions/upload-artifact@v7
         with:
           name: application-android

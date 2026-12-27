@@ -64,7 +64,7 @@ class Api(private val url: String, private val token: String = "") {
     }
 
     companion object {
-        private val PRIVATE = Regex("""^(localhost|127\..*|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|[^.]+|.*\.(local|lan|home))$""")
+        private val PRIVATE = Regex("""^(localhost|(127|10)(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|[^.:]+|.*\.(local|lan|home))$""")
 
         /** Nettoie l'adresse, ou lève une erreur lisible. HTTP en clair est réservé au réseau local. */
         fun checkUrl(input: String): String {
