@@ -12,21 +12,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -43,7 +41,6 @@ import org.json.JSONObject
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private var link by mutableStateOf<Pair<String, String>?>(null) // adresse et code venus du QR code
@@ -54,8 +51,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) read(intent)
         setContent {
-            MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF4FD1C0), onPrimary = Color(0xFF06201D), secondaryContainer = Color(0xFF1F4B46))
-                else lightColorScheme(primary = Color(0xFF0F766E), secondaryContainer = Color(0xFFCDEBE7))) {
+            AppTheme {
                 Surface(Modifier.fillMaxSize()) {
                     val store = remember { Store(this) }
                     var paired by remember { mutableStateOf(store.paired) }
@@ -95,8 +91,11 @@ private fun PairScreen(store: Store, link: Pair<String, String>?, canCancel: Boo
     var code by remember(link) { mutableStateOf(link?.second ?: "") }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp)) {
-        Text("Associer ce téléphone", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().imePadding()) {
+        StatusBar("ok")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Hero("ok", "Associer ce téléphone", "Pour recevoir les alertes et approuver les réparations.")
+        Column(Modifier.navigationBarsPadding().padding(20.dp, 24.dp), Arrangement.spacedBy(16.dp)) {
         Text("Sur le site alwaysProtected, ouvrez Configuration, puis Téléphones et Associer. Scannez le code affiché avec l'appareil photo, ou saisissez-le ici.")
         if (canCancel) Text("Ce téléphone est déjà associé à ${store.url}. Continuer remplacera ce serveur.", color = MaterialTheme.colorScheme.error)
         OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Adresse du serveur") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
@@ -117,14 +116,16 @@ private fun PairScreen(store: Store, link: Pair<String, String>?, canCancel: Boo
                     } catch (e: Exception) { error = message(e) }
                     busy = false
                 }
-            }) { Text(if (busy) "Association…" else "Associer") }
+            }, shape = RoundedCornerShape(10.dp)) { Text(if (busy) "Association…" else "Associer") }
             if (canCancel) TextButton(onCancel) { Text("Annuler") }
+        }
+        }
         }
     }
 }
 
-private class Tab(val id: String, val title: String, val path: String)
-private val TABS = listOf(Tab("etat", "État", "/api/status"), Tab("alertes", "Alertes", "/api/alerts"), Tab("reparations", "Réparations", "/api/proposals"), Tab("resumes", "Résumés", "/api/summaries"))
+private class Tab(val id: String, val title: String, val path: String, val icon: Int)
+private val TABS = listOf(Tab("etat", "État", "/api/status", R.drawable.ic_etat), Tab("alertes", "Alertes", "/api/alerts", R.drawable.ic_alertes), Tab("reparations", "Réparations", "/api/proposals", R.drawable.ic_reparations), Tab("resumes", "Résumés", "/api/summaries", R.drawable.ic_resumes))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,53 +150,101 @@ private fun MainScreen(store: Store, tab: String, onTab: (String) -> Unit, onFor
     }
     LaunchedEffect(current) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { load(); delay(10_000) } } }
 
-    Scaffold(
-        topBar = {
-            TopAppBar({ Text(current.title) }, actions = {
-                TextButton({ menu = true }) { Text("Menu") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Dissocier ce téléphone") }, { menu = false; forget = true })
+    val d = data[current.id]
+    val state = if (d is JSONObject) overall(d) else "ok"
+    Column(Modifier.fillMaxSize()) {
+        StatusBar(state)
+        PullToRefreshBox(loading, { scope.launch { loading = true; load(); loading = false } }, Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item(key = "hero-${current.id}") {
+                    val menuButton = @Composable {
+                        Box {
+                            TextButton({ menu = true }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("Menu") }
+                            DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Dissocier ce téléphone") }, { menu = false; forget = true }) }
+                        }
+                    }
+                    if (d is JSONObject) StatusHero(d, state, menuButton) { onTab("reparations") }
+                    else Hero("ok", current.title, when (current.id) {
+                        "alertes" -> "Les 7 derniers jours."; "reparations" -> "L'IA propose, vous décidez."; "resumes" -> "Un point par jour sur votre infrastructure."; else -> ""
+                    }, menuButton)
                 }
-            })
-        },
-        bottomBar = {
-            Surface(tonalElevation = 3.dp) {
-                PrimaryScrollableTabRow(TABS.indexOf(current), Modifier.navigationBarsPadding(), edgePadding = 0.dp) {
-                    TABS.forEach { t -> Tab(t == current, { onTab(t.id) }, text = { Text(t.title) }) }
-                }
-            }
-        },
-    ) { padding ->
-        PullToRefreshBox(loading, { scope.launch { loading = true; load(); loading = false } }, Modifier.padding(padding).fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Permissions() }
-                if (error.isNotEmpty()) item { Text(error, color = MaterialTheme.colorScheme.error) }
-                when (val d = data[current.id]) {
-                    null -> if (error.isEmpty()) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                item { Side { Permissions() } }
+                if (error.isNotEmpty()) item { Side { Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall) } }
+                when (d) {
+                    null -> if (error.isEmpty()) item { Side { LinearProgressIndicator(Modifier.fillMaxWidth()) } }
                     is JSONObject -> {
-                        val n = d.getInt("open_alerts")
-                        item { Text(if (n == 0) "Aucune alerte en cours" else "$n alerte${if (n > 1) "s" else ""} en cours", style = MaterialTheme.typography.titleLarge) }
-                        val pending = d.getInt("pending")
-                        if (pending > 0) item { Button({ onTab("reparations") }) { Text("$pending réparation${if (pending > 1) "s" else ""} à approuver") } }
-                        items(d.getJSONArray("sources").objects(), key = { it.getString("source") }) { SourceCard(it) }
+                        val sources = d.getJSONArray("sources").objects()
+                        val groups = listOf("host" to "Machines", "proxmox" to "Proxmox", "site" to "Sites et API").map { (kind, title) -> title to sources.filter { it.getString("kind") == kind }.sortedBy { rank(it) } }
+                        if (sources.isEmpty()) item { Side { Text("Rien à surveiller pour le moment. Ajoutez une machine ou un site depuis le site alwaysProtected.") } }
+                        groups.filter { it.second.isNotEmpty() }.sortedBy { rank(it.second[0]) }.forEach { (title, list) ->
+                            item(key = title) {
+                                Side {
+                                    Text(title, Modifier.padding(top = 8.dp, bottom = 10.dp), style = MaterialTheme.typography.titleLarge)
+                                    Panel { list.forEachIndexed { i, x -> if (i > 0) HorizontalDivider(); Source(x, d) } }
+                                }
+                            }
+                        }
                     }
                     is JSONArray -> {
                         val list = d.objects()
-                        if (list.isEmpty()) item { Text(when (current.id) { "alertes" -> "Aucune alerte ces 7 derniers jours."; "reparations" -> "Aucune réparation proposée."; else -> "Le premier résumé arrivera à l'heure choisie sur le site." }) }
+                        if (list.isEmpty()) item { Side { Text(when (current.id) { "alertes" -> "Aucune alerte ces 7 derniers jours."; "reparations" -> "Aucune réparation proposée."; else -> "Le premier résumé arrivera à l'heure choisie sur le site." }) } }
                         items(list, key = { "${current.id}${it.getLong("id")}" }) {
-                            when (current.id) {
-                                "alertes" -> AlertCard(it)
-                                "reparations" -> ProposalCard(it, api) { load() }
-                                else -> SummaryCard(it)
+                            Side {
+                                when (current.id) {
+                                    "alertes" -> AlertCard(it)
+                                    "reparations" -> ProposalCard(it, api) { load() }
+                                    else -> SummaryCard(it)
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            TABS.forEach { t -> NavigationBarItem(t == current, { onTab(t.id) }, { Icon(painterResource(t.icon), null) }, label = { Text(t.title, maxLines = 1) }) }
+        }
     }
     if (forget) AlertDialog({ forget = false }, title = { Text("Dissocier ce téléphone ?") }, text = { Text("Il ne recevra plus d'alertes. Pensez aussi à le révoquer sur le site.") },
         confirmButton = { TextButton({ forget = false; onForget() }) { Text("Dissocier") } }, dismissButton = { TextButton({ forget = false }) { Text("Annuler") } })
+}
+
+@Composable
+private fun Side(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), content = content)
+
+private val RANK = listOf("critical", "warning", "unknown", "ok")
+private fun rank(s: JSONObject) = RANK.indexOf(s.getString("state"))
+private fun overall(d: JSONObject): String = d.getJSONArray("sources").objects().minByOrNull { rank(it) }?.getString("state") ?: "ok"
+private fun plural(n: Int, one: String, many: String = "${one}s") = "$n ${if (n > 1) many else one}"
+private fun JSONObject.marks(prefix: String = ""): List<Mark> = optJSONArray("alerts")?.objects().orEmpty()
+    .map { Mark(it.getString("severity"), prefix + it.getString("title"), it.getLong("opened"), if (it.isNull("resolved")) null else it.getLong("resolved")) }
+
+@Composable
+private fun StatusHero(d: JSONObject, state: String, menu: @Composable () -> Unit, onRepairs: () -> Unit) {
+    val sources = d.getJSONArray("sources").objects()
+    val touched = sources.filter { it.getString("state") == state }
+    val title = when {
+        sources.isEmpty() -> "Rien à surveiller"
+        state == "critical" -> plural(touched.size, "problème en cours", "problèmes en cours")
+        state == "warning" -> plural(touched.size, "point à surveiller", "points à surveiller")
+        touched.size == sources.size && state == "unknown" -> "En attente des premières mesures"
+        else -> "Tout va bien"
+    }
+    val n = d.getInt("open_alerts")
+    val lead = if (n == 0) "Aucune alerte en cours" else plural(n, "alerte") + " en cours : " + sources.filter { rank(it) < 2 }.sortedBy { rank(it) }.joinToString { it.getString("name") }
+    val (back, front) = heroColors(state)
+    Hero(state, title, lead, menu) {
+        val pending = d.getInt("pending")
+        if (pending > 0) Button(onRepairs, Modifier.padding(top = 16.dp).heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(front, back)) { Text(plural(pending, "réparation") + " à approuver") }
+        val now = d.optLong("now") // absent des serveurs antérieurs à la 0.2
+        if (now > 0) {
+            Text("Alertes des dernières 24 heures", Modifier.padding(top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
+            Strip(sources.flatMap { it.marks("${it.getString("name")} : ") }, now, height = 36, single = front)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
+                for (t in listOf(hour(now - DAY), hour(now - DAY / 2), "maintenant")) Text(t, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
 }
 
 /** Sans ces deux autorisations, les alertes n'arrivent pas ou arrivent en retard. */
@@ -214,33 +263,24 @@ private fun Permissions() {
         if (!ok) context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
     }
     if (allowed && unrestricted) return
-    Card(Modifier.fillMaxWidth()) {
+    Panel {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Text("Pour recevoir les alertes à temps", fontWeight = FontWeight.SemiBold)
+            Text("Pour recevoir les alertes à temps", style = MaterialTheme.typography.titleMedium)
             if (!allowed) Button({
                 if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-            }) { Text("Autoriser les notifications") }
-            if (!unrestricted) Button({ context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())) }) { Text("Autoriser en arrière-plan") }
+            }, shape = RoundedCornerShape(10.dp)) { Text("Autoriser les notifications") }
+            if (!unrestricted) Button({ context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())) }, shape = RoundedCornerShape(10.dp)) { Text("Autoriser en arrière-plan") }
         }
     }
 }
 
 @Composable
-private fun InfoCard(title: String, state: String, label: String, content: @Composable ColumnScope.() -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val color = when (state) {
-        "ok" -> if (dark) Color(0xFF5FD38A) else Color(0xFF15803D)
-        "warning" -> if (dark) Color(0xFFF5B056) else Color(0xFFA35200)
-        "critical" -> if (dark) Color(0xFFFF8A8A) else Color(0xFFC0262D)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
-            if (label.isNotEmpty()) Text(label, color = color, style = MaterialTheme.typography.labelLarge)
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
+private fun InfoCard(title: String, state: String, label: String, content: @Composable ColumnScope.() -> Unit) = Panel {
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
+        if (state.isEmpty()) Soft(label) else StateLabel(state, label)
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        content()
     }
 }
 
@@ -248,29 +288,40 @@ private fun InfoCard(title: String, state: String, label: String, content: @Comp
 private fun Soft(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 
 @Composable
-private fun Gauge(label: String, percent: Double) = Column {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text("${percent.roundToInt()} %", style = MaterialTheme.typography.bodyMedium)
-    }
-    LinearProgressIndicator({ (percent / 100).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+private fun Advice(label: String, text: String) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), MaterialTheme.colorScheme.surfaceContainerLow) {
+    Column(Modifier.padding(12.dp)) { Text(label, style = MaterialTheme.typography.titleSmall); Text(text, style = MaterialTheme.typography.bodyMedium) }
+}
+
+/** Jauges sur deux colonnes. */
+@Composable
+private fun Gauges(list: List<@Composable (Modifier) -> Unit>) = list.chunked(2).forEach { pair ->
+    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) { pair.forEach { it(Modifier.weight(1f)) }; if (pair.size == 1) Spacer(Modifier.weight(1f)) }
 }
 
 @Composable
-private fun SourceCard(s: JSONObject) {
+private fun Source(s: JSONObject, status: JSONObject) {
     val state = s.getString("state")
     val d = s.optJSONObject("data")
-    InfoCard(s.getString("name"), state, when (state) { "ok" -> "Tout va bien"; "warning" -> "À surveiller"; "critical" -> "Problème"; else -> "En attente de données" }) {
-        if (d == null) return@InfoCard
+    val limits = status.optJSONObject("thresholds")
+    fun limit(name: String) = limits?.optDouble(name)?.takeUnless { it.isNaN() }
+    fun gauge(label: String, percent: Double, limit: Double? = null, worse: Double? = null): @Composable (Modifier) -> Unit = { m -> Gauge(label, percent, m, limit, worse) }
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+        Column {
+            Text(s.getString("name"), style = MaterialTheme.typography.titleMedium)
+            StateLabel(state, when (state) { "ok" -> "Tout va bien"; "warning" -> "À surveiller"; "critical" -> "Problème"; else -> "En attente de données" })
+        }
+        val marks = s.marks()
+        if (marks.isNotEmpty() && status.optLong("now") > 0) Strip(marks, status.getLong("now"))
+        marks.filter { it.resolved == null }.forEach { Text(it.title, style = MaterialTheme.typography.titleSmall) }
+        if (d == null) return@Column
         when (s.getString("kind")) {
             "host" -> {
-                Gauge("CPU", d.getDouble("cpu"))
-                Gauge("Mémoire", d.getDouble("memory"))
-                d.getJSONArray("disks").objects().forEach { Gauge("Disque ${it.getString("mount")}", it.getDouble("percent")) }
+                Gauges(listOf(gauge("CPU", d.getDouble("cpu"), limit("cpu")), gauge("Mémoire", d.getDouble("memory"), limit("memory"))) +
+                    d.getJSONArray("disks").objects().map { gauge("Disque ${it.getString("mount")}", it.getDouble("percent"), limit("disk"), limit("disk_critical")) })
                 val c = d.getJSONArray("containers").objects()
                 val up = d.optJSONObject("updates")
-                Soft(listOfNotNull(d.getString("os"), if (c.isEmpty()) null else "${c.count { it.getString("state") == "running" }}/${c.size} conteneurs actifs",
-                    up?.takeIf { it.getInt("total") > 0 }?.let { "${it.getInt("total")} mises à jour, dont ${it.getInt("security")} de sécurité" }, if (d.getBoolean("reboot_required")) "redémarrage nécessaire" else null).joinToString(" · "))
+                Soft(listOfNotNull(d.getString("os"), if (c.isEmpty()) null else "${c.count { it.getString("state") == "running" }} conteneurs actifs sur ${c.size}",
+                    up?.takeIf { it.getInt("total") > 0 }?.let { "${plural(it.getInt("total"), "mise")} à jour dont ${it.getInt("security")} de sécurité" }, if (d.getBoolean("reboot_required")) "redémarrage nécessaire" else null).joinToString())
             }
             "site" -> {
                 Text(if (d.getBoolean("up")) "Répond en ${d.getLong("latency_ms")} ms" else d.getString("error"))
@@ -278,10 +329,10 @@ private fun SourceCard(s: JSONObject) {
                 if (!d.isNull("cert_expires")) Soft("Certificat valable jusqu'au ${DateFormat.getDateInstance(DateFormat.SHORT).format(Date(d.getLong("cert_expires")))}")
             }
             else -> if (d.getString("error").isNotEmpty()) Text(d.getString("error")) else {
-                d.getJSONArray("nodes").objects().forEach { Gauge("${it.getString("name")} : CPU", it.getDouble("cpu")); Gauge("${it.getString("name")} : mémoire", it.getDouble("memory")) }
-                d.getJSONArray("storages").objects().forEach { Gauge("Stockage ${it.getString("name")}", it.getDouble("percent")) }
+                Gauges(d.getJSONArray("nodes").objects().flatMap { listOf(gauge("${it.getString("name")}, CPU", it.getDouble("cpu")), gauge("${it.getString("name")}, mémoire", it.getDouble("memory"))) } +
+                    d.getJSONArray("storages").objects().map { gauge("Stockage ${it.getString("name")}", it.getDouble("percent")) })
                 val g = d.getJSONArray("guests").objects()
-                Soft("${g.count { it.getString("status") == "running" }}/${g.size} VM et LXC actifs")
+                Soft("${g.count { it.getString("status") == "running" }} VM et conteneurs actifs sur ${g.size}")
             }
         }
         Soft("Dernière mesure : ${time(s.getLong("seen"))}")
@@ -293,7 +344,7 @@ private fun AlertCard(a: JSONObject) {
     val open = a.isNull("resolved")
     InfoCard(a.getString("title"), if (open) a.getString("severity") else "ok", if (!open) "Résolue" else if (a.getString("severity") == "critical") "Problème" else "À surveiller") {
         Text(a.getString("detail"))
-        if (a.getString("advice").isNotEmpty()) Text("Avis de l'IA : ${a.getString("advice")}")
+        if (a.getString("advice").isNotEmpty()) Advice("Avis de l'IA", a.getString("advice"))
         Soft("Depuis le ${time(a.getLong("opened"))}" + if (open) "" else ", jusqu'au ${time(a.getLong("resolved"))}")
     }
 }
@@ -305,8 +356,8 @@ private fun ProposalCard(p: JSONObject, api: Api, reload: suspend () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val (state, label) = when (p.getString("status")) {
-        "pending" -> "warning" to "À approuver"; "approved" -> "" to "Approuvée, en attente de la machine"; "running" -> "" to "En cours"
-        "done" -> "ok" to "Effectuée"; "failed" -> "critical" to "Échec"; "rejected" -> "" to "Refusée"; else -> "" to "Expirée"
+        "pending" -> "warning" to "À approuver"; "approved" -> "unknown" to "Approuvée, en attente de la machine"; "running" -> "unknown" to "En cours"
+        "done" -> "ok" to "Effectuée"; "failed" -> "critical" to "Échec"; "rejected" -> "unknown" to "Refusée"; else -> "unknown" to "Expirée"
     }
     fun decide(approve: Boolean) {
         busy = true
@@ -320,14 +371,14 @@ private fun ProposalCard(p: JSONObject, api: Api, reload: suspend () -> Unit) {
         }
     }
     InfoCard(p.getString("title"), state, label) {
-        Text("Avis de l'IA : ${p.getString("reason")}")
+        Advice("Avis de l'IA", p.getString("reason"))
         Soft("Effet : ${p.getString("effect")}")
-        if (p.getString("result").isNotEmpty()) Text("Résultat : ${p.getString("result")}")
-        Soft(time(p.getLong("created")) + p.getString("decided_by").let { if (it.isEmpty()) "" else " · décidée par $it" })
+        if (p.getString("result").isNotEmpty()) Advice("Résultat", p.getString("result"))
+        Soft(time(p.getLong("created")) + p.getString("decided_by").let { if (it.isEmpty()) "" else ", décidée par $it" })
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         if (p.getString("status") == "pending") Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button({ confirm = true }, enabled = !busy) { Text("Approuver") }
-            OutlinedButton({ decide(false) }, enabled = !busy) { Text("Refuser") }
+            Button({ confirm = true }, Modifier.weight(1f).heightIn(min = 48.dp), !busy, RoundedCornerShape(10.dp)) { Text("Approuver") }
+            OutlinedButton({ decide(false) }, Modifier.weight(1f).heightIn(min = 48.dp), !busy, RoundedCornerShape(10.dp)) { Text("Refuser") }
         }
     }
     if (confirm) AlertDialog({ confirm = false }, title = { Text("${p.getString("title")} ?") }, text = { Text(p.getString("effect")) },

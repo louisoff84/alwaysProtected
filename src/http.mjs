@@ -11,6 +11,7 @@ const file = (path, type) => ({ type, body: readFileSync(new URL(path, ROOT)) })
 const STATIC = {
   '/': file('public/index.html', 'text/html; charset=utf-8'), '/app.js': file('public/app.js', 'text/javascript; charset=utf-8'),
   '/style.css': file('public/style.css', 'text/css; charset=utf-8'), '/icon.svg': file('public/icon.svg', 'image/svg+xml'),
+  '/barlow-400.woff2': file('public/barlow-400.woff2', 'font/woff2'), '/barlow-600.woff2': file('public/barlow-600.woff2', 'font/woff2'),
   '/agent.mjs': file('agent/agent.mjs', 'text/javascript; charset=utf-8'), '/install.sh': file('agent/install.sh', 'text/plain; charset=utf-8'),
 };
 const SESSION_MS = 30 * 864e5;
@@ -108,12 +109,13 @@ export function createApp({ db, monitor, ai }) {
 
   // --- Lecture : site et application
   on('user', 'GET', '/api/status', () => {
-    const open = db.openAlerts();
-    return { sources: db.sources().map((s) => {
+    const open = db.openAlerts(), now = Date.now();
+    const recent = db.all('SELECT source,severity,title,opened,resolved FROM alerts WHERE resolved IS NULL OR resolved>? ORDER BY opened', now - 864e5);
+    return { now, sources: db.sources().map((s) => {
       const snap = db.snapshot(s.source), mine = open.filter((a) => a.source === s.source);
       const state = !snap ? 'unknown' : mine.some((a) => a.severity === 'critical') ? 'critical' : mine.length ? 'warning' : 'ok';
-      return { ...s, state, seen: snap?.ts ?? null, data: snap?.data ?? null };
-    }), open_alerts: open.length, pending: db.get("SELECT COUNT(*) n FROM proposals WHERE status='pending'").n };
+      return { ...s, state, seen: snap?.ts ?? null, data: snap?.data ?? null, alerts: recent.filter((a) => a.source === s.source).map(({ source, ...a }) => a) };
+    }), thresholds: db.settings.thresholds, summary: db.get('SELECT ts,title,body FROM summaries ORDER BY id DESC LIMIT 1') ?? null, open_alerts: open.length, pending: db.get("SELECT COUNT(*) n FROM proposals WHERE status='pending'").n };
   });
   on('user', 'GET', '/api/alerts', () => db.all('SELECT * FROM alerts WHERE resolved IS NULL OR resolved>? ORDER BY resolved IS NOT NULL, opened DESC LIMIT 200', Date.now() - 7 * 864e5));
   on('user', 'GET', '/api/proposals', () => { monitor.repair.expire(); return db.all("SELECT * FROM proposals ORDER BY status<>'pending', id DESC LIMIT 50"); });
@@ -211,7 +213,7 @@ export function createApp({ db, monitor, ai }) {
     const send = (code, value) => { if (!res.destroyed) res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(value)); };
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'no-referrer');
-    res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
     try {
       const url = new URL(req.url, 'http://x');
       if (req.method === 'GET' || req.method === 'HEAD') {

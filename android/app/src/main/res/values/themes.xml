@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#0F766E</color>
+    <color name="brand">#20265E</color>
+    <color name="ground">#E8EBF4</color>
     <style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
     </style>
 </resources>

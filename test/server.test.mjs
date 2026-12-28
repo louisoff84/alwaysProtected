@@ -224,3 +224,22 @@ test('Proxmox : le mot de passe root crée un accès limité puis est oublié', 
   assert.equal((await connect({ name: 'b', fingerprint: confirm, otp: '123 456', allow_start: false })).code, 200);
   assert.ok(!log.some(([, , f]) => f.privs), 'lecture seule sans autorisation de démarrage');
 });
+
+test("l'état donne les seuils, le dernier résumé et les alertes des dernières 24 h", async (t) => {
+  const { call, cookie, host, device, db } = await ready(t), now = Date.now(), H = 36e5;
+  await call('POST', '/api/agent/report', { token: host, data: { ...REPORT, containers: [] } });
+  const [{ source }] = db.sources();
+  const add = (title, opened, resolved) => db.run("INSERT INTO alerts(source,key,severity,title,detail,opened,resolved) VALUES(?,?,'warning',?,'',?,?)", source, title, title, opened, resolved);
+  add('ancienne', now - 50 * H, now - 30 * H);
+  add('résolue', now - 30 * H, now - 2 * H);
+  add('ouverte', now - H, null);
+  db.run("INSERT INTO summaries(ts,day,title,body,model) VALUES(?,'j','Titre','Texte','')", now);
+  for (const who of [{ cookie }, { token: device }]) {
+    const { code, doc } = await call('GET', '/api/status', who);
+    assert.equal(code, 200);
+    assert.deepEqual(doc.sources[0].alerts.map((a) => a.title), ['résolue', 'ouverte']);
+    assert.equal(doc.sources[0].state, 'warning');
+    assert.equal(doc.thresholds.disk, 85);
+    assert.equal(doc.summary.title, 'Titre');
+  }
+});

@@ -1,6 +1,6 @@
 {
   "name": "alwaysprotected",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Surveillance d'infrastructure légère, avec résumé quotidien et réparations proposées par une IA",
   "private": true,
   "type": "module",

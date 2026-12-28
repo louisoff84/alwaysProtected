@@ -4,12 +4,14 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -41,8 +43,8 @@ class AppTest {
             requests += "${x.requestMethod} $path ${x.requestHeaders.getFirst("Authorization")} $body"
             val reply = when {
                 path == "/api/pair" -> """{"token":"jeton","last_event_id":7}"""
-                path == "/api/status" -> """{"open_alerts":1,"pending":1,"sources":[
-                    {"source":"host/1","kind":"host","name":"raspberry","state":"warning","seen":1700000000000,"data":{"cpu":12.5,"memory":40,"os":"Debian","disks":[{"mount":"/","percent":86}],"containers":[{"state":"running"}],"updates":null,"reboot_required":true}},
+                path == "/api/status" -> """{"now":1700000000000,"thresholds":{"cpu":90,"memory":90,"disk":85,"disk_critical":95},"open_alerts":1,"pending":1,"sources":[
+                    {"source":"host/1","kind":"host","name":"raspberry","state":"warning","seen":1700000000000,"alerts":[{"severity":"warning","title":"Disque / à 86 %","opened":1699990000000,"resolved":null}],"data":{"cpu":12.5,"memory":40,"os":"Debian","disks":[{"mount":"/","percent":86}],"containers":[{"state":"running"}],"updates":null,"reboot_required":true}},
                     {"source":"site/1","kind":"site","name":"blog","state":"ok","seen":1700000000000,"data":{"up":true,"latency_ms":42,"error":"","url":"https://example.com","cert_expires":null}},
                     {"source":"site/2","kind":"site","name":"nouveau","state":"unknown","seen":null,"data":null}]}"""
                 path == "/api/proposals" -> """[{"id":3,"title":"Redémarrer web","status":"$status","reason":"Boucle","effect":"Coupure brève","result":"","created":1700000000000,"decided_by":""}]"""
@@ -71,7 +73,12 @@ class AppTest {
         ui.onNode(hasText("Code")).performTextInput("ABCDEFGHJK")
         ui.onNodeWithText("Associer").performScrollTo().performClick()
         waitFor("1 alerte en cours")
-        waitFor("raspberry")
+        waitFor("1 point à surveiller")
+        for (text in listOf("Disque / à 86 %", "blog", "nouveau")) {
+            ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+            ui.onNodeWithText(text).assertExists()
+        }
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("1 réparation à approuver"))
         assertTrue(requests.any { it.startsWith("GET /api/status Bearer jeton") })
 
         ui.onNodeWithText("1 réparation à approuver").performClick()
